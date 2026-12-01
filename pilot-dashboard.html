@@ -624,9 +624,9 @@ html.p9k-mobile .weekStat b{font-size:19px!important;line-height:1!important;}
 
 
 </main></div>
-<script src="pilot-common.js?v=3172"></script><script>
+<script src="pilot-common.js?v=3174"></script><script>
 sidebar.innerHTML=nav('dash');
-const P9K_DASH_CACHE_KEY='p9k_dashboard_last_render_v2';
+const P9K_DASH_CACHE_KEY='p9k_dashboard_last_render_v3174';
 const P9K_DASH_CACHE_IDS=[
   'kTodayRec','kTodayComp','kAwaitBay','kTestProg','kHeatProg','kFatProg','kFault','kActiveFloor',
   'ring','pct','target','completed','pending','received','perfActive','pFpy','prog','completedProgress','pFaultHits',
@@ -763,7 +763,7 @@ async function load(){
   try{
     weekSel.dataset.userPicked='';let [yy,mm]=monthSel.value.split('-').map(Number),[a,b]=monthBounds(yy,mm);
 const mastersPromise=getDashboardMasters();
-const [{data:t},{data:dp},{data:ms},{data:f},{data:projectHistory},masters]=await Promise.all([
+const [{data:t},{data:dp},{data:ms,error:monthError},{data:f},{data:projectHistory,error:projectTargetError},masters]=await Promise.all([
   sb.from('p9k_prod_trackers').select('*').order('last_updated_at',{ascending:false}),
   sb.from('p9k_prod_daily_plan').select('*').gte('work_date',`${yy}-${String(mm).padStart(2,'0')}-01`).lt('work_date',`${b.getFullYear()}-${String(b.getMonth()+1).padStart(2,'0')}-01`),
   sb.from('p9k_prod_monthly_summary').select('*').eq('year',yy).eq('month',mm).maybeSingle(),
@@ -771,6 +771,7 @@ const [{data:t},{data:dp},{data:ms},{data:f},{data:projectHistory},masters]=awai
   sb.from('p9k_prod_project_monthly_summary').select('*').eq('year',yy).eq('month',mm),
   mastersPromise
 ]);
+if(monthError||projectTargetError)throw (monthError||projectTargetError);
 window.__p9kSelectedMonthSummary=ms||null;
 trackers=t||[];
 projectsData=masters.p||[];
@@ -807,7 +808,7 @@ let mtAll=trackers.filter(x=>new Date(x.received_at)>=a&&new Date(x.received_at)
       let c=x.completed_at?new Date(x.completed_at):null;
       return r<b&&(!c||c>=b);
     }).length,
-    tar=isCurrentMonth?(+settings.monthly_target||0):(+ms?.target||0),
+    tar=+ms?.target||0,
     rec=(openingApplies?(+settings.opening_received||0):0)+mt.length,
     comp=(openingApplies?(+settings.opening_completed||0):0)+mc.length,
     pend=Math.max(tar-comp,0),
@@ -840,7 +841,7 @@ testProg=live.filter(testingIsActive).length,
 heatProg=live.filter(x=>!x.is_faulty&&x.current_stage==='HEATRUN_PROGRESS'&&!heatExpiredLocal(x)).length,
 fatProg=live.filter(x=>!x.is_faulty&&x.current_stage==='FAT_PROGRESS').length,
 faultNow=live.filter(x=>x.is_faulty).length;kTodayRec.textContent=todayRec;kTodayComp.textContent=todayComp;
-kAwaitBay.textContent=awaiting;kFault.textContent=faultNow;kTestProg.textContent=testProg;kHeatProg.textContent=heatProg;kFatProg.textContent=fatProg;kActiveFloor.textContent=live.length;perfActive.textContent=isCurrentMonth?live.length:monthEndActive;target.textContent=tar;received.textContent=rec;completed.textContent=comp;pending.textContent=pend;pct.textContent=pc+'%';prog.style.width=pc+'%';ring.style.background=`conic-gradient(#3ef1c5 ${pc*3.6}deg,#14476e 0)`;pFpy.textContent=fpy===null?'—':fpy+'%';pFaultHits.textContent=faultHits;completedProgress.textContent=`${comp} / ${tar}`;fillTableFilters();
+kAwaitBay.textContent=awaiting;kFault.textContent=faultNow;kTestProg.textContent=testProg;kHeatProg.textContent=heatProg;kFatProg.textContent=fatProg;kActiveFloor.textContent=live.length;perfActive.textContent=isCurrentMonth?live.length:monthEndActive;target.textContent=ms?tar:'—';received.textContent=rec;completed.textContent=comp;pending.textContent=ms&&tar?pend:'—';pct.textContent=tar?pc+'%':'—';prog.style.width=pc+'%';ring.style.background=`conic-gradient(#3ef1c5 ${pc*3.6}deg,#14476e 0)`;pFpy.textContent=fpy===null?'—':fpy+'%';pFaultHits.textContent=faultHits;completedProgress.textContent=tar?`${comp} / ${tar}`:`${comp} · Target not set`;fillTableFilters();
 
 /* Critical live list: render FIRST from the exact same tracker array used by Active UPS KPI. */
 renderRows();
@@ -877,7 +878,7 @@ function renderWeeks(yy,mm,mc,weeklyTarget){
  let fallback=+weeklyTarget||0;
  let prodWeeks=getProductionWeeks(yy,mm);
  let historicalMonth=!(yy===new Date().getFullYear()&&mm===new Date().getMonth()+1);
- let targets=[1,2,3,4,5].map(w=>historicalMonth ? (+(window.__p9kSelectedMonthSummary?.['week_target_'+w]||0)) : (+(settings['week_target_'+w] ?? fallback)||0));
+ let targets=[1,2,3,4,5].map(w=>+(window.__p9kSelectedMonthSummary?.['week_target_'+w]||0));
  let weeks=[1,2,3,4,5].map(w=>({
    w,
    c:0,
@@ -959,7 +960,7 @@ function renderProjects(mt,mc,sod){
          settings.opening_month_key===monthSel.value ? (+p.opening_completed_month||0) : 0
        ),
        selectedProjectHistory=(projectHistoryMap instanceof Map?projectHistoryMap.get(String(p.project_code||'').toUpperCase()):null),
-       monthTarget=(monthSel.value===currentCalendarMonthKey())?(+p.monthly_target||0):(+selectedProjectHistory?.target||0),
+       monthTarget=+selectedProjectHistory?.target||0,
        isStandard=(p.project_code||'').toUpperCase()==='STANDARD',
        monthReceived=mt.filter(x=>x.project_code===p.project_code).length,
        normalTotalReq=+p.total_requirement||0,
